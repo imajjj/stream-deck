@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.spec
+build/
+dist/
+app.log
+*.tmp
+bin/cloudflared.exe
+*.lnk

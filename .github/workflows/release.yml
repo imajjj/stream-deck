@@ -1,0 +1,91 @@
+name: Build & Sign Windows Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-sign:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Download official signed cloudflared.exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path bin | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile "bin/cloudflared.exe" -UseBasicParsing
+
+      - name: Build CustomStreamDeck.exe
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --windowed `
+            --name CustomStreamDeck `
+            --icon static/icons/app.ico `
+            --add-data "static;static" `
+            --add-data "bin/cloudflared.exe;bin" `
+            --hidden-import app.main `
+            --hidden-import app.engine `
+            --hidden-import app.store `
+            --hidden-import app.tunnel `
+            --hidden-import uvicorn.logging `
+            --hidden-import uvicorn.loops.auto `
+            --hidden-import uvicorn.protocols.http.auto `
+            --hidden-import uvicorn.protocols.websockets.auto `
+            --hidden-import uvicorn.lifespan.on `
+            --hidden-import pystray._win32 `
+            app/tray.py
+
+      - name: Upload unsigned artifact for SignPath verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: CustomStreamDeck-unsigned
+          path: dist/CustomStreamDeck.exe
+
+      # Automatically signs with SignPath Foundation once SIGNPATH_API_TOKEN & SIGNPATH_ORGANIZATION_ID are configured
+      - name: Submit to SignPath Foundation for Free OSS Code Signing
+        if: ${{ secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: SignPath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'custom-stream-deck' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: 'default'
+          github-artifact-name: 'CustomStreamDeck-unsigned'
+          output-artifact-directory: 'signed'
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 600
+
+      - name: Verify Official Windows Signature
+        if: ${{ secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        shell: pwsh
+        run: |
+          $sig = Get-AuthenticodeSignature "signed/CustomStreamDeck.exe"
+          Write-Host "Signature Status: $($sig.Status) | Signer: $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne "Valid") { throw "Code signature verification failed!" }
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            signed/CustomStreamDeck.exe
+            dist/CustomStreamDeck.exe

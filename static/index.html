@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Stream Deck" />
+  <meta name="theme-color" content="#050507" />
+  <title>Custom Stream Deck</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png" />
+  <link rel="icon" type="image/png" href="/static/icons/icon-192.png" />
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+  <!-- PIN Lock Screen -->
+  <div id="pinScreen" class="pin-screen hidden">
+    <div class="pin-box">
+      <div class="pin-badge"><i></i><i></i><i></i><i></i></div>
+      <h1 id="pinTitle">CUSTOM STREAM DECK</h1>
+      <p class="pin-sub">أدخل رمز PIN للتحكم الفوري بالبي سي</p>
+      <div id="pinDots" class="pin-dots"><span></span><span></span><span></span><span></span></div>
+      <div id="pinMsg" class="pin-msg"></div>
+      <div class="pin-pad">
+        <button data-n="1">1</button><button data-n="2">2</button><button data-n="3">3</button>
+        <button data-n="4">4</button><button data-n="5">5</button><button data-n="6">6</button>
+        <button data-n="7">7</button><button data-n="8">8</button><button data-n="9">9</button>
+        <button id="pinClr" class="pad-fn">مسح</button><button data-n="0">0</button><button id="pinDel" class="pad-fn">⌫</button>
+      </div>
+      <button id="pinGo" class="btn-neon full">دخول</button>
+    </div>
+  </div>
+
+  <!-- App Shell -->
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo-dots"><i></i><i></i><i></i><i></i></span>
+        <span class="brand-name" id="brandName">STREAM DECK</span>
+        <span class="conn-pill" id="connPill"><i class="dot"></i><b id="connTxt">جاري الاتصال...</b></span>
+        <span class="lat-pill" id="latPill">⚡ --ms</span>
+      </div>
+      <div class="actions">
+        <button id="addBtnTop" class="chip-btn chip-neon">➕ <span class="lbl">إضافة زر</span></button>
+        <button id="editToggleBtn" class="chip-btn">✏️ <span class="lbl">تعديل</span></button>
+        <button id="qrOpenBtn" class="chip-btn">📱 <span class="lbl">QR</span></button>
+        <button id="settingsOpenBtn" class="chip-btn" title="الإعدادات">⚙️</button>
+      </div>
+    </header>
+
+    <div id="editBar" class="edit-bar hidden">
+      <span>✏️ <strong>وضع التعديل:</strong> اضغط أي زر للتعديل أو اسحبه للترتيب</span>
+      <button id="editDoneBtn" class="btn-small btn-ok">✓ تم</button>
+    </div>
+
+    <main class="stage">
+      <div class="bezel">
+        <div id="deckGrid" class="deck-grid"></div>
+      </div>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- Modal: Add / Edit Button -->
+  <div id="btnModal" class="backdrop hidden">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h2 id="btnModalTitle">إضافة زر جديد</h2>
+        <button class="x-btn" data-close="btnModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="preview-wrap">
+          <div id="previewTile" class="tile preview-tile">
+            <div class="tile-icon" id="previewIcon"></div>
+            <div class="tile-label" id="previewLabel">زر جديد</div>
+          </div>
+        </div>
+
+        <div class="sec">
+          <div class="row">
+            <div class="field f2">
+              <label>اسم الزر</label>
+              <input type="text" id="fLabel" placeholder="مثلاً: يوتيوب أو كتم المايك" />
+            </div>
+            <div class="field f1">
+              <label>الأيقونة</label>
+              <input type="text" id="fIcon" placeholder="svg:youtube" dir="ltr" />
+            </div>
+            <div class="field f0">
+              <label>اللون</label>
+              <input type="color" id="fColor" value="#ef4444" />
+            </div>
+          </div>
+          <div id="iconGallery" class="icon-gallery"></div>
+        </div>
+
+        <div class="sec">
+          <label class="sec-title">نوع الأمر (Action Type)</label>
+          <div class="type-grid" id="typeGrid">
+            <button type="button" class="type-btn" data-type="open_url">🌐 فتح رابط</button>
+            <button type="button" class="type-btn" data-type="launch_app">🚀 تشغيل برنامج/لعبة</button>
+            <button type="button" class="type-btn" data-type="hotkey">⌨️ اختصار كيبورد</button>
+            <button type="button" class="type-btn" data-type="multi_action">🧩 سلسلة أوامر</button>
+          </div>
+          <div id="actionFields" class="action-fields"></div>
+        </div>
+
+        <div class="sec">
+          <label class="chk">
+            <input type="checkbox" id="fToggle" />
+            <span>🔄 زر تبديل (Toggle — يغيّر لونه واسمه مع كل ضغطة)</span>
+          </label>
+          <div id="toggleFields" class="row hidden" style="margin-top:8px;">
+            <div class="field f2"><label>الاسم عند التفعيل</label><input type="text" id="fActiveLabel" placeholder="مثلاً: المايك مكتوم" /></div>
+            <div class="field f1"><label>أيقونة التفعيل</label><input type="text" id="fActiveIcon" placeholder="svg:mic_off" dir="ltr" /></div>
+            <div class="field f0"><label>اللون</label><input type="color" id="fActiveColor" value="#dc2626" /></div>
+          </div>
+
+          <div id="orderRow" class="order-row hidden">
+            <span>الترتيب:</span>
+            <button type="button" id="moveLeftBtn" class="btn-small">➡️ تقديم</button>
+            <button type="button" id="moveRightBtn" class="btn-small">⬅️ تأخير</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" id="deleteBtn" class="btn-danger">🗑️ حذف</button>
+        <div class="foot-right">
+          <button type="button" class="btn-ghost" data-close="btnModal">إلغاء</button>
+          <button type="button" id="saveBtn" class="btn-neon">💾 حفظ الزر</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: QR Connect -->
+  <div id="qrModal" class="backdrop hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>📱 ربط الجوال أو الآيباد</h2>
+        <button class="x-btn" data-close="qrModal">✕</button>
+      </div>
+      <div class="modal-body qr-center">
+        <div class="type-grid" style="grid-template-columns:1fr 1fr; margin-bottom:10px;">
+          <button type="button" id="qrAutoBtn" class="type-btn active">🌐 فوري مشفر (HTTPS)</button>
+          <button type="button" id="qrLanBtn" class="type-btn">🏠 شبكة محلية (LAN)</button>
+        </div>
+        <div id="qrStatus" class="qr-status">⏳ جاري تجهيز الرابط...</div>
+        <div class="qr-frame"><img id="qrImg" src="/api/qr.png" alt="QR" /></div>
+        <div class="url-bar">
+          <code id="qrUrl" dir="ltr">...</code>
+          <button type="button" id="qrCopyBtn" class="btn-small btn-neon">نسخ</button>
+          <button type="button" id="qrRestartBtn" class="btn-small" title="تجديد الرابط">🔄</button>
+        </div>
+        <p class="hint">في Safari على الآيفون/الآيباد اضغط <strong>Share (⬆️)</strong> ← <strong>إضافة إلى الشاشة الرئيسية</strong>. عند قفل الشاشة وفتحها يعيد الاتصال تلقائياً!</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Settings -->
+  <div id="settingsModal" class="backdrop hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>⚙️ إعدادات اللوحة</h2>
+        <button class="x-btn" data-close="settingsModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="row">
+          <div class="field f2"><label>اسم اللوحة</label><input type="text" id="sTitle" /></div>
+          <div class="field f0"><label>لون النيون</label><input type="color" id="sAccent" value="#ef4444" /></div>
+        </div>
+        <div class="row">
+          <div class="field f1">
+            <label>أعمدة الآيباد / البي سي</label>
+            <select id="sColsTablet"><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option></select>
+          </div>
+          <div class="field f1">
+            <label>أعمدة الجوال</label>
+            <select id="sColsMobile"><option value="2">2</option><option value="3">3</option><option value="4">4</option></select>
+          </div>
+        </div>
+        <label class="chk"><input type="checkbox" id="sPinEnabled" /><span>🛡️ تفعيل رمز PIN عند الدخول</span></label>
+        <div class="field"><label>رمز PIN (4-6 أرقام)</label><input type="text" id="sPinCode" inputmode="numeric" maxlength="6" /></div>
+        <label class="chk"><input type="checkbox" id="sInstantHttps" /><span>🌐 رابط فوري مشفر HTTPS (يعمل بدون تعديل الحماية)</span></label>
+        <label class="chk"><input type="checkbox" id="sSound" /><span>🔊 صوت نقرة خفيف</span></label>
+        <label class="chk"><input type="checkbox" id="sHaptic" /><span>📳 اهتزاز عند اللمس</span></label>
+      </div>
+      <div class="modal-foot">
+        <span></span>
+        <div class="foot-right">
+          <button type="button" class="btn-ghost" data-close="settingsModal">إلغاء</button>
+          <button type="button" id="saveSettingsBtn" class="btn-neon">💾 حفظ</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/js/icons.js"></script>
+  <script src="/static/js/deck.js"></script>
+</body>
+</html>
