@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import ctypes
+import gc
 import io
 import json
+import os
 import secrets
 import socket
 import sys
@@ -14,7 +17,6 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
-import qrcode
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -22,6 +24,32 @@ from fastapi.staticfiles import StaticFiles
 from app.engine import ActionEngine, discover_pc_items
 from app.store import ButtonsStore
 from app.tunnel import QuickTunnel
+
+
+def _trim_memory(pid: int | None = None) -> None:
+    if pid is None:
+        gc.collect()
+    if os.name != "nt":
+        return
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        psapi.EmptyWorkingSet.argtypes = [ctypes.c_void_p]
+        if pid is None:
+            kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+            psapi.EmptyWorkingSet(kernel32.GetCurrentProcess())
+            return
+        kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        hproc = kernel32.OpenProcess(0x0500, False, pid)
+        if hproc:
+            try:
+                psapi.EmptyWorkingSet(hproc)
+            finally:
+                kernel32.CloseHandle(hproc)
+    except Exception:
+        pass
 
 if getattr(sys, "frozen", False):
     ROOT_DIR = Path(sys.executable).resolve().parent
@@ -33,7 +61,9 @@ STATIC_DIR = BUNDLE_DIR / "static"
 UPLOADS_DIR = ROOT_DIR / "uploads"
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 ALLOWED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"}
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+ALLOWED_BG_EXTS = ALLOWED_IMAGE_EXTS | {".mp4", ".webm"}
+MAX_UPLOAD_BYTES = 35 * 1024 * 1024
+MAX_BG_UPLOAD_BYTES = 100 * 1024 * 1024
 
 
 def get_lan_ip() -> str:
@@ -108,9 +138,30 @@ def create_app(port: int | None = None) -> tuple[FastAPI, DeckRuntime]:
     async def lifespan(_app: FastAPI):
         if runtime.store.data["settings"].get("instant_https", True):
             await runtime.tunnel.start()
+
+        async def _periodic_trim() -> None:
+            try:
+                await asyncio.sleep(4.0)
+                await asyncio.to_thread(_trim_memory)
+                if runtime.tunnel.proc and runtime.tunnel.proc.pid:
+                    await asyncio.to_thread(_trim_memory, runtime.tunnel.proc.pid)
+                while True:
+                    await asyncio.sleep(300.0)
+                    await asyncio.to_thread(_trim_memory)
+                    if runtime.tunnel.proc and runtime.tunnel.proc.pid:
+                        await asyncio.to_thread(_trim_memory, runtime.tunnel.proc.pid)
+            except asyncio.CancelledError:
+                return
+
+        trim_task = asyncio.create_task(_periodic_trim())
         try:
             yield
         finally:
+            trim_task.cancel()
+            try:
+                await trim_task
+            except asyncio.CancelledError:
+                pass
             await runtime.tunnel.stop()
             for ws in list(runtime.clients):
                 try:
@@ -207,10 +258,17 @@ def create_app(port: int | None = None) -> tuple[FastAPI, DeckRuntime]:
         await runtime.tunnel.start()
         return JSONResponse({"ok": True, "tunnel": runtime.tunnel.info()})
 
-    def _validate_image_upload(filename: str, data: bytes, content_type: str = "") -> str:
+    def _validate_image_upload(
+        filename: str,
+        data: bytes,
+        content_type: str = "",
+        allow_video: bool = False,
+    ) -> str:
+        allowed_exts = ALLOWED_BG_EXTS if allow_video else ALLOWED_IMAGE_EXTS
+        max_bytes = MAX_BG_UPLOAD_BYTES if allow_video else MAX_UPLOAD_BYTES
         decoded = unquote(filename or "")
         ext = Path(decoded).suffix.lower()
-        if ext not in ALLOWED_IMAGE_EXTS:
+        if ext not in allowed_exts:
             mime_map = {
                 "image/png": ".png",
                 "image/jpeg": ".jpg",
@@ -219,13 +277,22 @@ def create_app(port: int | None = None) -> tuple[FastAPI, DeckRuntime]:
                 "image/gif": ".gif",
                 "image/svg+xml": ".svg",
             }
+            if allow_video:
+                mime_map["video/mp4"] = ".mp4"
+                mime_map["video/webm"] = ".webm"
             ext = mime_map.get((content_type or "").split(";")[0].strip().lower(), "")
-        if ext not in ALLOWED_IMAGE_EXTS:
-            raise HTTPException(status_code=400, detail="صيغة الصورة غير مدعومة (PNG/JPG/WEBP/GIF/SVG)")
+        if ext not in allowed_exts:
+            msg = (
+                "صيغة الملف غير مدعومة (PNG/JPG/WEBP/GIF/SVG/MP4/WEBM)"
+                if allow_video
+                else "صيغة الصورة غير مدعومة (PNG/JPG/WEBP/GIF/SVG)"
+            )
+            raise HTTPException(status_code=400, detail=msg)
         if not data:
             raise HTTPException(status_code=400, detail="الملف فارغ")
-        if len(data) > MAX_UPLOAD_BYTES:
-            raise HTTPException(status_code=400, detail="حجم الصورة يتجاوز 10MB")
+        if len(data) > max_bytes:
+            limit_mb = 100 if allow_video else 35
+            raise HTTPException(status_code=400, detail=f"حجم الملف يتجاوز {limit_mb}MB")
         return ext
 
     @api.post("/api/upload/bg")
@@ -233,7 +300,12 @@ def create_app(port: int | None = None) -> tuple[FastAPI, DeckRuntime]:
         _auth_request(request)
         filename = request.headers.get("X-Filename", "bg.png")
         data = await request.body()
-        ext = _validate_image_upload(filename, data, request.headers.get("content-type", ""))
+        ext = _validate_image_upload(
+            filename,
+            data,
+            request.headers.get("content-type", ""),
+            allow_video=True,
+        )
         for old in UPLOADS_DIR.glob("bg_*"):
             try:
                 old.unlink()
@@ -248,6 +320,8 @@ def create_app(port: int | None = None) -> tuple[FastAPI, DeckRuntime]:
         new_data["settings"] = settings
         runtime.store.save(new_data)
         await runtime.broadcast(runtime.state_payload())
+        del data
+        await asyncio.to_thread(_trim_memory)
         return JSONResponse({"ok": True, "url": url})
 
     @api.delete("/api/upload/bg")
@@ -274,10 +348,31 @@ def create_app(port: int | None = None) -> tuple[FastAPI, DeckRuntime]:
         ext = _validate_image_upload(filename, data, request.headers.get("content-type", ""))
         fname = f"icon_{int(time.time() * 1000)}{ext}"
         (UPLOADS_DIR / fname).write_bytes(data)
+        del data
+        await asyncio.to_thread(_trim_memory)
         return JSONResponse({"ok": True, "url": f"/uploads/{fname}"})
+
+    @api.post("/api/auto-icon")
+    async def auto_icon(request: Request) -> JSONResponse:
+        _auth_request(request)
+        from app.auto_icon import resolve_auto_icon
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="طلب غير صالح")
+        res = await asyncio.to_thread(
+            resolve_auto_icon,
+            str(body.get("action_type", "")).strip().lower(),
+            str(body.get("url", "")),
+            str(body.get("path", "")),
+            str(body.get("label", "")),
+            UPLOADS_DIR,
+        )
+        return JSONResponse(res)
 
     @api.get("/api/qr.png")
     async def qr_png(mode: str = "auto") -> Response:
+        import qrcode
         lan_url = f"http://{get_lan_ip()}:{runtime.port}"
         url = lan_url if mode == "lan" else (runtime.tunnel.public_url or lan_url)
         qr = qrcode.QRCode(version=1, box_size=8, border=2)

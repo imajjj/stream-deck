@@ -27,6 +27,10 @@
     editSteps: [],
     dragId: null,
     recHotkey: false,
+    iconManual: false,
+    autoIconTimer: null,
+    lastAutoKey: '',
+    editBgFit: 'cover',
     discovered: null,
     audioCtx: null
   };
@@ -146,9 +150,12 @@
   // ==================== Zero-Latency WebSocket + Instant Wake Auto-Reconnect ====================
   function setConn(on, text) {
     const p = $('connPill');
-    p.classList.toggle('on', on);
-    p.classList.toggle('off', !on);
-    $('connTxt').textContent = text;
+    if (p) {
+      p.classList.toggle('on', on);
+      p.classList.toggle('off', !on);
+    }
+    const t = $('connTxt');
+    if (t) t.textContent = text;
   }
 
   function connectWS(immediate = false) {
@@ -180,7 +187,7 @@
         clearTimeout(S.pongWatch);
         if (msg.ts) {
           const rtt = Math.max(1, Math.round(performance.now() - msg.ts));
-          $('latPill').textContent = `⚡ ${rtt}ms`;
+          if ($('latPill')) $('latPill').textContent = `⚡ ${rtt}ms`;
         }
         return;
       }
@@ -209,7 +216,7 @@
         const el = document.querySelector(`[data-id="${msg.button_id}"]`);
         if (msg.ok) {
           if (el) { el.classList.add('ok-flash'); setTimeout(() => el.classList.remove('ok-flash'), 260); }
-          $('latPill').textContent = `⚡ ${msg.exec_ms}ms`;
+          if ($('latPill')) $('latPill').textContent = `⚡ ${msg.exec_ms}ms`;
           toast(`✓ ${msg.message} (${msg.exec_ms}ms)`);
         } else {
           beep(true);
@@ -256,7 +263,7 @@
       }, 3000);
     };
     sendPing();
-    S.pingTimer = setInterval(sendPing, 10000);
+    S.pingTimer = setInterval(sendPing, 30000);
   }
 
   // Instant Auto-Reconnect when iPhone/iPad unlocks screen or switches back to Safari PWA!
@@ -274,7 +281,17 @@
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') wakeReconnect();
+    const bgVid = $('bgMediaVid');
+    const prevVid = $('bgPreviewVid');
+    if (document.visibilityState === 'visible') {
+      wakeReconnect();
+      if (bgVid && bgVid.getAttribute('src') && !bgVid.classList.contains('hidden')) {
+        bgVid.play().catch(() => {});
+      }
+    } else {
+      try { bgVid?.pause(); } catch (_) {}
+      try { prevVid?.pause(); } catch (_) {}
+    }
   });
   window.addEventListener('focus', wakeReconnect);
   window.addEventListener('pageshow', wakeReconnect);
@@ -291,26 +308,71 @@
   }
 
   // ==================== Render Deck ====================
-  function applyBgVisual(bgImage, bgDim, bgBlur) {
+  function isVideoUrl(url) {
+    const u = String(url || '').trim();
+    return /\.(mp4|webm)(\?|#|$)/i.test(u) || u.startsWith('data:video/');
+  }
+
+  function applyMediaSizing(el, fit, zoomVal, blurVal) {
+    if (!el) return;
+    el.classList.remove('fit-contain', 'fit-original');
+    el.style.filter = blurVal > 0 ? `blur(${blurVal}px)` : 'none';
+    el.style.transformOrigin = 'center center';
+    if (fit === 'original') {
+      el.classList.add('fit-original');
+      el.style.width = '';
+      el.style.height = '';
+      el.style.transform = zoomVal === 100 ? 'none' : `scale(${(zoomVal / 100).toFixed(3)})`;
+    } else {
+      if (fit === 'contain') el.classList.add('fit-contain');
+      const pct = zoomVal + (blurVal > 0 ? 6 : 0);
+      el.style.width = `${pct}%`;
+      el.style.height = `${pct}%`;
+      el.style.transform = 'none';
+    }
+  }
+
+  function applyBgVisual(bgImage, bgDim, bgBlur, bgZoom = 100, bgFit = 'cover') {
     const layer = $('bgLayer');
+    const img = $('bgMediaImg');
+    const vid = $('bgMediaVid');
     const dim = $('bgDim');
     const url = String(bgImage || '').trim();
     const dimVal = Math.max(0, Math.min(90, Number(bgDim ?? 55)));
     const blurVal = Math.max(0, Math.min(20, Number(bgBlur ?? 0)));
-    if (layer) {
-      if (url) {
-        const safeCssUrl = url.replace(/"/g, '\\"').replace(/\)/g, '\\)');
-        layer.style.backgroundImage = `url("${safeCssUrl}")`;
-        layer.style.opacity = '1';
-      } else {
-        layer.style.backgroundImage = 'none';
-        layer.style.opacity = '0';
-      }
-      layer.style.filter = blurVal > 0 ? `blur(${blurVal}px)` : 'none';
-      layer.style.transform = blurVal > 0 ? 'scale(1.06)' : 'none';
-    }
+    const zoomVal = Math.max(50, Math.min(250, Number(bgZoom ?? 100)));
+    const fit = ['cover', 'contain', 'original'].includes(bgFit) ? bgFit : 'cover';
+
+    if (layer) layer.style.opacity = url ? '1' : '0';
     if (dim) {
+      dim.style.display = !url || dimVal <= 0 ? 'none' : '';
       dim.style.setProperty('--bg-dim', String(url ? dimVal / 100 : 0));
+    }
+
+    if (!img || !vid) return;
+    if (!url) {
+      img.classList.add('hidden');
+      img.removeAttribute('src');
+      vid.classList.add('hidden');
+      try { vid.pause(); } catch (_) {}
+      vid.removeAttribute('src');
+      return;
+    }
+
+    if (isVideoUrl(url)) {
+      img.classList.add('hidden');
+      img.removeAttribute('src');
+      if (vid.getAttribute('src') !== url) vid.src = url;
+      vid.classList.remove('hidden');
+      applyMediaSizing(vid, fit, zoomVal, blurVal);
+      vid.play().catch(() => {});
+    } else {
+      vid.classList.add('hidden');
+      try { vid.pause(); } catch (_) {}
+      vid.removeAttribute('src');
+      if (img.getAttribute('src') !== url) img.src = url;
+      img.classList.remove('hidden');
+      applyMediaSizing(img, fit, zoomVal, blurVal);
     }
   }
 
@@ -324,7 +386,8 @@
     grid.style.setProperty('--cols-mobile', String(s.cols_mobile || 3));
     $('brandName').textContent = s.title || 'STREAM DECK';
     document.title = s.title || 'Custom Stream Deck';
-    applyBgVisual(s.bg_image, s.bg_dim, s.bg_blur);
+    document.body.classList.toggle('eco-mode', s.eco_mode !== false);
+    applyBgVisual(s.bg_image, s.bg_dim, s.bg_blur, s.bg_zoom ?? 100, s.bg_fit || 'cover');
   }
 
   function renderDeck() {
@@ -402,7 +465,7 @@
       b.className = 'ico-pick';
       b.dataset.val = `svg:${k}`;
       b.innerHTML = svg;
-      b.onclick = () => { $('fIcon').value = `svg:${k}`; syncPreview(); };
+      b.onclick = () => { S.iconManual = true; $('fIcon').value = `svg:${k}`; syncPreview(); };
       g.appendChild(b);
     });
   }
@@ -419,8 +482,10 @@
 
   async function uploadImageFile(endpoint, file) {
     if (!file) return null;
-    if (file.size > 10 * 1024 * 1024) {
-      toast('❌ حجم الصورة يجب أن يكون أقل من 10MB', true);
+    const isBg = endpoint === '/api/upload/bg';
+    const maxBytes = (isBg ? 100 : 35) * 1024 * 1024;
+    if (file.size > maxBytes) {
+      toast(`❌ حجم الملف يجب أن يكون أقل من ${isBg ? '100MB' : '35MB'}`, true);
       return null;
     }
     try {
@@ -445,6 +510,161 @@
     }
   }
 
+  function setBgFitUI(fit) {
+    const valid = ['cover', 'contain', 'original'].includes(fit) ? fit : 'cover';
+    S.editBgFit = valid;
+    document.querySelectorAll('#bgFitGroup .fit-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.fit === valid);
+    });
+  }
+
+  function updateBgPreview(bgUrl, dim, blur, zoom = 100, fit = 'cover') {
+    const img = $('bgPreviewImg');
+    const vid = $('bgPreviewVid');
+    const dimEl = $('bgPreviewDim');
+    const badge = $('bgPreviewBadge');
+    const url = String(bgUrl || '').trim();
+    const dimVal = Math.max(0, Math.min(90, Number(dim ?? 55)));
+    const blurVal = Math.max(0, Math.min(20, Number(blur ?? 0)));
+    const zoomVal = Math.max(50, Math.min(250, Number(zoom ?? 100)));
+    const validFit = ['cover', 'contain', 'original'].includes(fit) ? fit : 'cover';
+
+    if (dimEl) dimEl.style.background = `rgba(5, 5, 7, ${dimVal / 100})`;
+    if (!img || !vid || !badge) return;
+    if (!url) {
+      img.classList.add('hidden');
+      img.removeAttribute('src');
+      vid.classList.add('hidden');
+      try { vid.pause(); } catch (_) {}
+      vid.removeAttribute('src');
+      badge.textContent = '🖼️ معاينة حية — اضغط لرفع صورة / GIF / MP4';
+      return;
+    }
+
+    if (isVideoUrl(url)) {
+      img.classList.add('hidden');
+      img.removeAttribute('src');
+      const setVidBadge = () => {
+        const w = vid.videoWidth;
+        const h = vid.videoHeight;
+        badge.textContent = w && h ? `🎬 فيديو HD • ${w}×${h}` : '🎬 فيديو HD — معاينة حية';
+      };
+      vid.onerror = () => {
+        vid.classList.add('hidden');
+        badge.textContent = '⚠️ تعذر تحميل الفيديو — تأكد أنه رابط MP4/WEBM مباشر';
+      };
+      vid.onloadedmetadata = () => {
+        vid.classList.remove('hidden');
+        setVidBadge();
+      };
+      applyMediaSizing(vid, validFit, zoomVal, blurVal);
+      if (vid.getAttribute('src') !== url) {
+        vid.src = url;
+      } else if (vid.readyState >= 1) {
+        vid.classList.remove('hidden');
+        setVidBadge();
+      }
+      vid.play().catch(() => {});
+      return;
+    }
+
+    vid.classList.add('hidden');
+    try { vid.pause(); } catch (_) {}
+    vid.removeAttribute('src');
+    const isGif = /\.gif(\?|#|$)/i.test(url) || url.startsWith('data:image/gif');
+    const setImgBadge = () => {
+      const w = img.naturalWidth;
+      const h = img.naturalHeight;
+      if (isGif) {
+        if (w && h) {
+          badge.textContent = w < 1280
+            ? `🎞️ GIF • ${w}×${h} — جرب "كامل بدون قص" أو فيديو MP4`
+            : `🎞️ GIF • ${w}×${h}`;
+        } else {
+          badge.textContent = '🎞️ GIF متحرك — معاينة حية';
+        }
+      } else {
+        badge.textContent = w && h ? `🖼️ ${w}×${h}` : '🖼️ معاينة حية';
+      }
+    };
+    img.onerror = () => {
+      img.classList.add('hidden');
+      badge.textContent = '⚠️ تعذر تحميل الرابط — تأكد أنه رابط صورة أو GIF مباشر';
+    };
+    img.onload = () => {
+      img.classList.remove('hidden');
+      setImgBadge();
+    };
+    applyMediaSizing(img, validFit, zoomVal, blurVal);
+    if (img.getAttribute('src') !== url) {
+      img.src = url;
+    } else if (img.complete && img.naturalWidth > 0) {
+      img.classList.remove('hidden');
+      setImgBadge();
+    }
+  }
+
+  function scheduleAutoIcon() {
+    clearTimeout(S.autoIconTimer);
+    S.autoIconTimer = setTimeout(() => triggerAutoIcon(false), 650);
+  }
+
+  async function triggerAutoIcon(force = false) {
+    if (S.editType !== 'open_url' && S.editType !== 'launch_app') return;
+    if (!force && S.iconManual) return;
+    const url = $('aUrl')?.value.trim() || '';
+    const path = $('aPath')?.value.trim() || '';
+    const label = $('fLabel')?.value.trim() || '';
+
+    if (S.editType === 'open_url') {
+      if (!url || !url.includes('.')) {
+        if (force) toast('⚠️ أدخل رابط موقع صالح أولاً', true);
+        return;
+      }
+    } else if (S.editType === 'launch_app') {
+      const autoEligible = /^steam:\/\//i.test(path) || /\.(exe|ico|lnk)"?$/i.test(path) || /^https?:\/\//i.test(path);
+      if (!force && !autoEligible) return;
+      if (force && !path && (!label || label === 'زر جديد')) {
+        toast('⚠️ أدخل مسار اللعبة/البرنامج أو اسم اللعبة أولاً', true);
+        return;
+      }
+    }
+
+    const key = `${S.editType}|${url}|${path}|${force ? label : ''}`;
+    if (!force && key === S.lastAutoKey) return;
+    S.lastAutoKey = key;
+
+    const btn = $('autoIconBtn');
+    const prevTxt = btn ? btn.textContent : '';
+    if (btn && force) { btn.disabled = true; btn.textContent = '⏳ جاري الجلب...'; }
+    try {
+      const r = await fetch('/api/auto-icon', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Deck-Token': S.token
+        },
+        body: JSON.stringify({ action_type: S.editType, url, path, label })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok && d.icon) {
+        $('fIcon').value = d.icon;
+        if ($('fIconFill')) $('fIconFill').checked = Boolean(d.icon_fill);
+        if (d.suggested_label && (!$('fLabel').value.trim() || $('fLabel').value.trim() === 'زر جديد')) {
+          $('fLabel').value = d.suggested_label;
+        }
+        syncPreview();
+        toast('✨ تم جلب صورة الموقع/اللعبة تلقائياً');
+      } else if (force) {
+        toast(`⚠️ ${d.error || 'تعذر جلب الصورة تلقائياً'}`, true);
+      }
+    } catch (_) {
+      if (force) toast('❌ تعذر الاتصال لجلب الصورة', true);
+    } finally {
+      if (btn && force) { btn.disabled = false; btn.textContent = prevTxt || '✨ جلب الصورة'; }
+    }
+  }
+
   function setActionType(type, sourceObj = {}) {
     S.editType = type;
     S.recHotkey = false;
@@ -455,7 +675,12 @@
     if (type === 'open_url') {
       const br = sourceObj.browser || 'brave';
       box.innerHTML = `
-        <div class="field"><label>الرابط (URL)</label><input type="url" id="aUrl" value="${escA(sourceObj.url || '')}" placeholder="https://www.youtube.com" dir="ltr" /></div>
+        <div class="field"><label>الرابط (URL)</label>
+          <div class="hk-row">
+            <input type="url" id="aUrl" value="${escA(sourceObj.url || '')}" placeholder="https://www.youtube.com" dir="ltr" />
+            <button type="button" id="autoIconBtn" class="btn-small btn-neon auto-icon-btn" title="جلب أيقونة الموقع تلقائياً">✨ جلب الصورة</button>
+          </div>
+        </div>
         <div class="field"><label>المتصفح على البي سي</label>
           <select id="aBrowser">
             <option value="brave" ${br === 'brave' ? 'selected' : ''}>Brave (أو المتصفح الافتراضي تلقائياً)</option>
@@ -464,11 +689,22 @@
             <option value="default" ${br === 'default' ? 'selected' : ''}>المتصفح الافتراضي في ويندوز</option>
           </select>
         </div>`;
+      $('aUrl').oninput = () => scheduleAutoIcon();
+      $('aUrl').onblur = () => triggerAutoIcon(false);
+      $('autoIconBtn').onclick = () => triggerAutoIcon(true);
     } else if (type === 'launch_app') {
       box.innerHTML = `
-        <div class="field"><label>مسار البرنامج (.exe / .lnk / steam://)</label><input type="text" id="aPath" value="${escA(sourceObj.path || '')}" placeholder="C:\\Program Files\\... أو steam://rungameid/381210" dir="ltr" /></div>
+        <div class="field"><label>مسار البرنامج (.exe / .lnk / steam://)</label>
+          <div class="hk-row">
+            <input type="text" id="aPath" value="${escA(sourceObj.path || '')}" placeholder="C:\\Program Files\\... أو steam://rungameid/381210" dir="ltr" />
+            <button type="button" id="autoIconBtn" class="btn-small btn-neon auto-icon-btn" title="جلب صورة اللعبة أو البرنامج تلقائياً">✨ جلب الصورة</button>
+          </div>
+        </div>
         <div class="field"><label>معاملات إضافية (اختياري)</label><input type="text" id="aArgs" value="${escA(sourceObj.args || '')}" dir="ltr" /></div>
         <div class="field"><label>🔍 اختيار سريع من برامج وألعاب جهازك:</label><div id="discBox" class="disc-list">جاري الفحص...</div></div>`;
+      $('aPath').oninput = () => scheduleAutoIcon();
+      $('aPath').onblur = () => triggerAutoIcon(false);
+      $('autoIconBtn').onclick = () => triggerAutoIcon(true);
       loadDiscovered();
     } else if (type === 'hotkey') {
       box.innerHTML = `
@@ -559,11 +795,13 @@
         b.className = 'disc-item';
         b.textContent = it.name;
         b.onclick = () => {
+          S.iconManual = false;
           if ($('aPath')) $('aPath').value = it.path;
           if ($('aArgs')) $('aArgs').value = it.args || '';
           if (!$('fLabel').value.trim() || $('fLabel').value === 'زر جديد') $('fLabel').value = it.name;
           if (it.icon) $('fIcon').value = it.icon;
           syncPreview();
+          triggerAutoIcon(true);
         };
         box.appendChild(b);
       });
@@ -574,6 +812,8 @@
 
   function openBtnModal(btn) {
     S.editIsNew = !btn;
+    S.iconManual = Boolean(btn && btn.icon && String(btn.icon).startsWith('/uploads/icon_'));
+    S.lastAutoKey = '';
     const b = btn || { id: `btn_${Date.now()}`, label: 'زر جديد', icon: 'svg:rocket', color: '#ef4444', action_type: 'open_url', url: '', browser: 'brave', toggle: false, steps: [] };
     S.editId = b.id;
     S.editSteps = JSON.parse(JSON.stringify(b.steps || []));
@@ -671,8 +911,13 @@
     if ($('sBgUrl')) $('sBgUrl').value = s.bg_image || '';
     const dim = s.bg_dim != null ? Number(s.bg_dim) : 55;
     const blur = s.bg_blur != null ? Number(s.bg_blur) : 0;
+    const zoom = s.bg_zoom != null ? Number(s.bg_zoom) : 100;
+    const fit = ['cover', 'contain', 'original'].includes(s.bg_fit) ? s.bg_fit : 'cover';
     if ($('sBgDim')) { $('sBgDim').value = String(dim); $('sBgDimVal').textContent = `${dim}%`; }
     if ($('sBgBlur')) { $('sBgBlur').value = String(blur); $('sBgBlurVal').textContent = `${blur}px`; }
+    if ($('sBgZoom')) { $('sBgZoom').value = String(zoom); $('sBgZoomVal').textContent = `${zoom}%`; }
+    setBgFitUI(fit);
+    updateBgPreview(s.bg_image || '', dim, blur, zoom, fit);
     $('sTitle').value = s.title || 'CUSTOM STREAM DECK';
     $('sAccent').value = s.accent || '#ef4444';
     $('sColsTablet').value = String(s.cols_tablet || 5);
@@ -682,6 +927,10 @@
     $('sInstantHttps').checked = s.instant_https !== false;
     $('sSound').checked = s.sound_feedback !== false;
     $('sHaptic').checked = s.haptic_feedback !== false;
+    if ($('sEcoMode')) $('sEcoMode').checked = s.eco_mode !== false;
+    $('advSettingsBody')?.classList.add('hidden');
+    $('advSettingsToggle')?.classList.remove('open');
+    if ($('advArrow')) $('advArrow').textContent = '▾';
     openModal('settingsModal');
   }
 
@@ -692,13 +941,16 @@
       bg_image: $('sBgUrl')?.value.trim() || '',
       bg_dim: Number($('sBgDim')?.value ?? 55),
       bg_blur: Number($('sBgBlur')?.value ?? 0),
+      bg_zoom: Number($('sBgZoom')?.value ?? 100),
+      bg_fit: S.editBgFit || 'cover',
       cols_tablet: Number($('sColsTablet').value || 5),
       cols_mobile: Number($('sColsMobile').value || 3),
       pin_enabled: Boolean($('sPinEnabled').checked),
       pin_code: $('sPinCode').value.trim() || '1234',
       instant_https: Boolean($('sInstantHttps').checked),
       sound_feedback: Boolean($('sSound').checked),
-      haptic_feedback: Boolean($('sHaptic').checked)
+      haptic_feedback: Boolean($('sHaptic').checked),
+      eco_mode: Boolean($('sEcoMode')?.checked ?? true)
     };
     closeModal('settingsModal');
     if (wsSend({ type: 'save_settings', settings: s })) toast('✓ تم حفظ الإعدادات');
@@ -708,7 +960,21 @@
   function openModal(id) { $(id).classList.remove('hidden'); }
   function closeModal(id) {
     S.recHotkey = false;
-    if (id === 'settingsModal') applySettings();
+    if (id === 'settingsModal') {
+      applySettings();
+      const pVid = $('bgPreviewVid');
+      const pImg = $('bgPreviewImg');
+      if (pVid) {
+        try { pVid.pause(); } catch (_) {}
+        pVid.removeAttribute('src');
+        pVid.classList.add('hidden');
+        try { pVid.load(); } catch (_) {}
+      }
+      if (pImg) {
+        pImg.removeAttribute('src');
+        pImg.classList.add('hidden');
+      }
+    }
     $(id).classList.add('hidden');
   }
   function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
@@ -798,7 +1064,7 @@
     };
 
     $('fLabel').oninput = syncPreview;
-    $('fIcon').oninput = syncPreview;
+    $('fIcon').oninput = () => { S.iconManual = true; syncPreview(); };
     if ($('fIconFill')) $('fIconFill').onchange = syncPreview;
     $('fColor').oninput = syncPreview;
 
@@ -812,6 +1078,7 @@
         toast('⏳ جاري رفع الأيقونة...');
         const url = await uploadImageFile('/api/upload/icon', file);
         if (url) {
+          S.iconManual = true;
           $('fIcon').value = url;
           syncPreview();
           toast('✓ تم رفع الأيقونة بنجاح');
@@ -844,7 +1111,12 @@
         const url = await uploadImageFile('/api/upload/bg', file);
         if (url) {
           $('sBgUrl').value = url;
-          applyBgVisual(url, $('sBgDim').value, $('sBgBlur').value);
+          const dim = Number($('sBgDim')?.value ?? 55);
+          const blur = Number($('sBgBlur')?.value ?? 0);
+          const zoom = Number($('sBgZoom')?.value ?? 100);
+          const fit = S.editBgFit || 'cover';
+          applyBgVisual(url, dim, blur, zoom, fit);
+          updateBgPreview(url, dim, blur, zoom, fit);
           toast('✓ تم تطبيق الخلفية الجديدة على كل الأجهزة');
         }
       };
@@ -855,7 +1127,12 @@
           const r = await fetch('/api/upload/bg', { method: 'DELETE', headers: { 'X-Deck-Token': S.token } });
           if (r.ok) {
             if ($('sBgUrl')) $('sBgUrl').value = '';
-            applyBgVisual('', $('sBgDim')?.value ?? 55, $('sBgBlur')?.value ?? 0);
+            const dim = Number($('sBgDim')?.value ?? 55);
+            const blur = Number($('sBgBlur')?.value ?? 0);
+            const zoom = Number($('sBgZoom')?.value ?? 100);
+            const fit = S.editBgFit || 'cover';
+            applyBgVisual('', dim, blur, zoom, fit);
+            updateBgPreview('', dim, blur, zoom, fit);
             toast('✓ تمت إزالة الخلفية');
           }
         } catch (_) {
@@ -866,12 +1143,38 @@
     const previewBg = () => {
       const dim = Number($('sBgDim')?.value ?? 55);
       const blur = Number($('sBgBlur')?.value ?? 0);
+      const zoom = Number($('sBgZoom')?.value ?? 100);
+      const fit = S.editBgFit || 'cover';
+      const url = $('sBgUrl')?.value.trim() || '';
       if ($('sBgDimVal')) $('sBgDimVal').textContent = `${dim}%`;
       if ($('sBgBlurVal')) $('sBgBlurVal').textContent = `${blur}px`;
-      applyBgVisual($('sBgUrl')?.value.trim() || '', dim, blur);
+      if ($('sBgZoomVal')) $('sBgZoomVal').textContent = `${zoom}%`;
+      applyBgVisual(url, dim, blur, zoom, fit);
+      updateBgPreview(url, dim, blur, zoom, fit);
     };
-    ['sBgDim', 'sBgBlur', 'sBgUrl'].forEach((id) => {
+    const setZoom = (val) => {
+      const z = Math.max(50, Math.min(250, Math.round(val)));
+      if ($('sBgZoom')) $('sBgZoom').value = String(z);
+      previewBg();
+    };
+    document.querySelectorAll('#bgFitGroup .fit-btn').forEach((b) => {
+      b.onclick = () => {
+        setBgFitUI(b.dataset.fit);
+        previewBg();
+      };
+    });
+    ['sBgDim', 'sBgBlur', 'sBgZoom', 'sBgUrl'].forEach((id) => {
       $(id)?.addEventListener('input', previewBg);
+    });
+    if ($('sBgZoomIn')) $('sBgZoomIn').onclick = () => setZoom(Number($('sBgZoom')?.value ?? 100) + 10);
+    if ($('sBgZoomOut')) $('sBgZoomOut').onclick = () => setZoom(Number($('sBgZoom')?.value ?? 100) - 10);
+    if ($('sBgZoomVal')) $('sBgZoomVal').onclick = () => setZoom(100);
+    [$('bgPreviewCard'), document.querySelector('.bg-zoom-rail')].forEach((el) => {
+      el?.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 10 : -10;
+        setZoom(Number($('sBgZoom')?.value ?? 100) + delta);
+      }, { passive: false });
     });
     $('fToggle').onchange = (e) => $('toggleFields').classList.toggle('hidden', !e.target.checked);
     document.querySelectorAll('#typeGrid .type-btn').forEach((b) => b.onclick = () => setActionType(b.dataset.type, {}));
@@ -901,6 +1204,13 @@
 
     $('settingsOpenBtn').onclick = openSettings;
     $('saveSettingsBtn').onclick = saveSettings;
+    if ($('advSettingsToggle') && $('advSettingsBody')) {
+      $('advSettingsToggle').onclick = () => {
+        const hidden = $('advSettingsBody').classList.toggle('hidden');
+        $('advSettingsToggle').classList.toggle('open', !hidden);
+        if ($('advArrow')) $('advArrow').textContent = hidden ? '▾' : '▴';
+      };
+    }
 
     document.querySelectorAll('[data-close]').forEach((b) => b.onclick = () => closeModal(b.dataset.close));
     document.querySelectorAll('.backdrop').forEach((bd) => bd.addEventListener('click', (e) => { if (e.target === bd) closeModal(bd.id); }));

@@ -11,11 +11,14 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/static/icons/icon-192.png" />
   <link rel="icon" type="image/png" href="/static/icons/icon-192.png" />
-  <link rel="stylesheet" href="/static/css/style.css?v=20261222c" />
+  <link rel="stylesheet" href="/static/css/style.css?v=20261222k" />
 </head>
 <body>
   <!-- Custom Background Layers -->
-  <div id="bgLayer" class="bg-layer"></div>
+  <div id="bgLayer" class="bg-layer">
+    <img id="bgMediaImg" class="bg-media hidden" alt="" decoding="async" />
+    <video id="bgMediaVid" class="bg-media hidden" autoplay loop muted playsinline></video>
+  </div>
   <div id="bgDim" class="bg-dim"></div>
 
   <!-- PIN Lock Screen -->
@@ -42,8 +45,6 @@
       <div class="brand">
         <span class="logo-dots"><i></i><i></i><i></i><i></i></span>
         <span class="brand-name" id="brandName">STREAM DECK</span>
-        <span class="conn-pill" id="connPill"><i class="dot"></i><b id="connTxt">جاري الاتصال...</b></span>
-        <span class="lat-pill" id="latPill">⚡ --ms</span>
       </div>
       <div class="actions">
         <button id="addBtnTop" class="chip-btn chip-neon">➕ <span class="lbl">إضافة زر</span></button>
@@ -99,8 +100,8 @@
             </div>
           </div>
           <div class="upload-row">
-            <button type="button" id="fIconUploadBtn" class="btn-small btn-neon">🖼️ رفع صورة أيقونة</button>
-            <input type="file" id="fIconFile" accept="image/*" class="sr-file" />
+            <button type="button" id="fIconUploadBtn" class="btn-small btn-neon">🖼️ رفع صورة / GIF للأيقونة</button>
+            <input type="file" id="fIconFile" accept="image/*,.gif" class="sr-file" />
             <label class="chk" style="margin:0;">
               <input type="checkbox" id="fIconFill" />
               <span>🖼️ ملء الزر بالصورة بالكامل (غلاف كامل للزر)</span>
@@ -133,7 +134,7 @@
             </div>
             <div class="upload-row">
               <button type="button" id="fActiveIconUploadBtn" class="btn-small">🖼️ رفع صورة لحالة التفعيل</button>
-              <input type="file" id="fActiveIconFile" accept="image/*" class="sr-file" />
+              <input type="file" id="fActiveIconFile" accept="image/*,.gif" class="sr-file" />
             </div>
           </div>
 
@@ -187,16 +188,43 @@
       </div>
       <div class="modal-body">
         <div class="sec">
-          <label class="sec-title">🖼️ خلفية اللوحة المخصصة (Custom Background)</label>
+          <label class="sec-title">🖼️ خلفية اللوحة المخصصة (صورة / GIF / فيديو HD)</label>
+          <div class="bg-preview-stage">
+            <div class="bg-zoom-rail" title="تكبير وتصغير الخلفية">
+              <button type="button" id="sBgZoomIn" class="zoom-step-btn" title="تكبير الخلفية">+</button>
+              <div class="zoom-slider-wrap">
+                <input type="range" id="sBgZoom" class="zoom-vertical" min="50" max="250" step="5" value="100" />
+              </div>
+              <button type="button" id="sBgZoomOut" class="zoom-step-btn" title="تصغير الخلفية">−</button>
+              <span id="sBgZoomVal" class="zoom-val" title="اضغط لإعادة الحجم إلى 100%">100%</span>
+            </div>
+            <label for="sBgFile" id="bgPreviewCard" class="bg-preview-card" title="اضغط لاختيار صورة أو GIF أو فيديو MP4 للخلفية">
+              <div class="bg-prev-media-wrap">
+                <img id="bgPreviewImg" class="bg-prev-img hidden" alt="" decoding="async" />
+                <video id="bgPreviewVid" class="bg-prev-img hidden" autoplay loop muted playsinline></video>
+              </div>
+              <div id="bgPreviewDim" class="bg-prev-dim"></div>
+              <div class="bg-prev-bezel">
+                <div class="bg-prev-tile"></div>
+                <div class="bg-prev-tile"></div>
+                <div class="bg-prev-tile"></div>
+                <div class="bg-prev-tile"></div>
+              </div>
+              <span id="bgPreviewBadge" class="bg-prev-badge">🖼️ معاينة حية — اضغط لرفع صورة / GIF / MP4</span>
+            </label>
+          </div>
           <div class="upload-row" style="margin-bottom:8px;">
-            <button type="button" id="sBgUploadBtn" class="btn-small btn-neon">📁 رفع صورة خلفية من جهازك</button>
-            <input type="file" id="sBgFile" accept="image/*" class="sr-file" />
+            <button type="button" id="sBgUploadBtn" class="btn-small btn-neon">📁 حط الخلفية</button>
+            <input type="file" id="sBgFile" accept="image/*,.gif,video/mp4,video/webm,.mp4,.webm" class="sr-file" />
             <button type="button" id="sBgClearBtn" class="btn-small btn-danger">🗑️ إزالة الخلفية</button>
           </div>
-          <div class="field">
-            <label>رابط صورة خلفية مباشر (اختياري)</label>
-            <input type="text" id="sBgUrl" placeholder="https://... أو ارفع صورة" dir="ltr" />
+          <div class="bg-fit-row" id="bgFitGroup">
+            <span class="bg-fit-lbl">طريقة العرض:</span>
+            <button type="button" class="btn-small fit-btn active" data-fit="cover">ملء الشاشة</button>
+            <button type="button" class="btn-small fit-btn" data-fit="contain">كامل بدون قص (دقة أعلى)</button>
+            <button type="button" class="btn-small fit-btn" data-fit="original">حجم أصلي 1:1</button>
           </div>
+          <input type="hidden" id="sBgUrl" />
           <div class="row">
             <div class="field f1">
               <label>تعتيم الخلفية: <span id="sBgDimVal">55%</span></label>
@@ -222,11 +250,18 @@
             <select id="sColsMobile"><option value="2">2</option><option value="3">3</option><option value="4">4</option></select>
           </div>
         </div>
-        <label class="chk"><input type="checkbox" id="sPinEnabled" /><span>🛡️ تفعيل رمز PIN عند الدخول</span></label>
-        <div class="field"><label>رمز PIN (4-6 أرقام)</label><input type="text" id="sPinCode" inputmode="numeric" maxlength="6" /></div>
-        <label class="chk"><input type="checkbox" id="sInstantHttps" /><span>🌐 رابط فوري مشفر HTTPS (يعمل بدون تعديل الحماية)</span></label>
-        <label class="chk"><input type="checkbox" id="sSound" /><span>🔊 صوت نقرة خفيف</span></label>
-        <label class="chk"><input type="checkbox" id="sHaptic" /><span>📳 اهتزاز عند اللمس</span></label>
+        <button type="button" id="advSettingsToggle" class="adv-toggle-btn">
+          <span>⚙️ إعدادات متقدمة (PIN / الرابط / الصوت)</span>
+          <span id="advArrow">▾</span>
+        </button>
+        <div id="advSettingsBody" class="adv-body hidden">
+          <label class="chk"><input type="checkbox" id="sPinEnabled" /><span>🛡️ تفعيل رمز PIN عند الدخول</span></label>
+          <div class="field"><label>رمز PIN (4-6 أرقام)</label><input type="text" id="sPinCode" inputmode="numeric" maxlength="6" /></div>
+          <label class="chk"><input type="checkbox" id="sInstantHttps" /><span>🌐 رابط فوري مشفر HTTPS (يعمل بدون تعديل الحماية)</span></label>
+          <label class="chk"><input type="checkbox" id="sSound" /><span>🔊 صوت نقرة خفيف</span></label>
+          <label class="chk"><input type="checkbox" id="sHaptic" /><span>📳 اهتزاز عند اللمس</span></label>
+          <label class="chk"><input type="checkbox" id="sEcoMode" /><span>⚡ وضع التوفير الخفيف للألعاب (تقليل استهلاك كرت الشاشة)</span></label>
+        </div>
       </div>
       <div class="modal-foot">
         <span></span>
@@ -238,7 +273,7 @@
     </div>
   </div>
 
-  <script src="/static/js/icons.js?v=20261222c"></script>
-  <script src="/static/js/deck.js?v=20261222c"></script>
+  <script src="/static/js/icons.js?v=20261222k"></script>
+  <script src="/static/js/deck.js?v=20261222k"></script>
 </body>
 </html>

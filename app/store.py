@@ -18,9 +18,12 @@ DEFAULT_DATA: dict[str, Any] = {
         "bg_image": "",
         "bg_dim": 55,
         "bg_blur": 0,
+        "bg_zoom": 100,
+        "bg_fit": "cover",
         "instant_https": True,
         "sound_feedback": True,
         "haptic_feedback": True,
+        "eco_mode": True,
     },
     "buttons": [
         {

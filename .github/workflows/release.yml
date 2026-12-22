@@ -42,9 +42,11 @@ jobs:
             --add-data "static;static" `
             --add-data "bin/cloudflared.exe;bin" `
             --hidden-import app.main `
+            --hidden-import app.auto_icon `
             --hidden-import app.engine `
             --hidden-import app.store `
             --hidden-import app.tunnel `
+            --hidden-import qrcode `
             --hidden-import uvicorn.logging `
             --hidden-import uvicorn.loops.auto `
             --hidden-import uvicorn.protocols.http.auto `
