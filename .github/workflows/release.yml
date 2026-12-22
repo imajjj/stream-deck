@@ -33,11 +33,11 @@ jobs:
           New-Item -ItemType Directory -Force -Path bin | Out-Null
           Invoke-WebRequest -Uri "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile "bin/cloudflared.exe" -UseBasicParsing
 
-      - name: Build CustomStreamDeck.exe
+      - name: Build StreamDeck.exe
         shell: pwsh
         run: |
           python -m PyInstaller --noconfirm --clean --onefile --windowed `
-            --name CustomStreamDeck `
+            --name StreamDeck `
             --icon static/icons/app.ico `
             --add-data "static;static" `
             --add-data "bin/cloudflared.exe;bin" `
@@ -58,8 +58,8 @@ jobs:
       - name: Upload unsigned artifact for SignPath verification
         uses: actions/upload-artifact@v4
         with:
-          name: CustomStreamDeck-unsigned
-          path: dist/CustomStreamDeck.exe
+          name: StreamDeck-unsigned
+          path: dist/StreamDeck.exe
 
       # Automatically signs with SignPath Foundation once SIGNPATH_ORGANIZATION_ID variable & SIGNPATH_API_TOKEN secret are configured
       - name: Submit to SignPath Foundation for Free OSS Code Signing
@@ -68,10 +68,10 @@ jobs:
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'custom-stream-deck' }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'stream-deck' }}
           signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
           artifact-configuration-slug: 'default'
-          github-artifact-name: 'CustomStreamDeck-unsigned'
+          github-artifact-name: 'StreamDeck-unsigned'
           output-artifact-directory: 'signed'
           wait-for-completion: true
           wait-for-completion-timeout-in-seconds: 600
@@ -80,7 +80,7 @@ jobs:
         if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
         shell: pwsh
         run: |
-          $sig = Get-AuthenticodeSignature "signed/CustomStreamDeck.exe"
+          $sig = Get-AuthenticodeSignature "signed/StreamDeck.exe"
           Write-Host "Signature Status: $($sig.Status) | Signer: $($sig.SignerCertificate.Subject)"
           if ($sig.Status -ne "Valid") { throw "Code signature verification failed!" }
 
@@ -89,5 +89,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            signed/CustomStreamDeck.exe
-            dist/CustomStreamDeck.exe
+            signed/StreamDeck.exe
+            dist/StreamDeck.exe

@@ -1,4 +1,4 @@
-# 🎛️ Custom Stream Deck (FastAPI + WebSockets)
+# 🎛️ Stream Deck (FastAPI + WebSockets)
 
 An ultra-fast (<10ms latency), lightweight, open-source **Windows Stream Deck** with a **Dark Neon Red & Black Glassmorphism PWA** for iPhone, iPad, and desktop browsers.
 

@@ -169,7 +169,7 @@ def create_app(port: int | None = None) -> tuple[FastAPI, DeckRuntime]:
                 except Exception:
                     pass
 
-    api = FastAPI(title="Custom Stream Deck", version="3.0.0", lifespan=lifespan)
+    api = FastAPI(title="Stream Deck", version="3.0.0", lifespan=lifespan)
 
     @api.middleware("http")
     async def no_cache_ui(request: Request, call_next):
@@ -210,7 +210,7 @@ def create_app(port: int | None = None) -> tuple[FastAPI, DeckRuntime]:
         body: dict[str, Any] = {
             "pin_enabled": runtime.pin_required(),
             "authorized": runtime.is_token_valid(tok),
-            "title": runtime.store.data["settings"].get("title", "CUSTOM STREAM DECK"),
+            "title": runtime.store.data["settings"].get("title", "Stream Deck"),
             "lan_url": lan_url,
             "tunnel": runtime.tunnel.info(),
             "best_url": runtime.tunnel.public_url or lan_url,

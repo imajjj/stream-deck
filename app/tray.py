@@ -183,7 +183,7 @@ def main() -> None:
         url = runtime.tunnel.public_url or f"http://{get_lan_ip()}:{port}"
         try:
             _set_clipboard(url)
-            icon.notify(f"تم نسخ الرابط:\n{url}", "Custom Stream Deck")
+            icon.notify(f"تم نسخ الرابط:\n{url}", "Stream Deck")
         except Exception:
             pass
 
@@ -199,7 +199,7 @@ def main() -> None:
         pystray.MenuItem("❌ إغلاق السيرفر", on_quit),
     )
 
-    tray = pystray.Icon("StreamDeckFastAPI", make_tray_icon(), f"Custom Stream Deck (:{port})", menu)
+    tray = pystray.Icon("StreamDeckFastAPI", make_tray_icon(), f"Stream Deck (:{port})", menu)
 
     if "--tray" not in sys.argv:
         threading.Timer(0.25, on_open).start()

@@ -5,7 +5,7 @@
 Free code signing is provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
 ### Purpose
-All official Windows release binaries of **Custom Stream Deck** are built transparently and reproducibly via GitHub Actions directly from this public repository and signed via SignPath Foundation to guarantee binary integrity and user trust on Windows.
+All official Windows release binaries of **Stream Deck** are built transparently and reproducibly via GitHub Actions directly from this public repository and signed via SignPath Foundation to guarantee binary integrity and user trust on Windows.
 
 ### Team Roles
 - **Authors / Committers:** Repository maintainers contributing to the public `main` branch.
@@ -19,6 +19,6 @@ All official Windows release binaries of **Custom Stream Deck** are built transp
 
 ## Privacy Policy
 
-- **Custom Stream Deck** runs locally on the user's Windows PC and communicates directly with the user's own mobile/tablet browser over local Wi-Fi or an optional user-initiated Cloudflare Quick Tunnel.
+- **Stream Deck** runs locally on the user's Windows PC and communicates directly with the user's own mobile/tablet browser over local Wi-Fi or an optional user-initiated Cloudflare Quick Tunnel.
 - **Zero telemetry or tracking:** This program does **not** collect, store, or transmit analytics, personal information, keystrokes, or usage data to the developers or any third party.
 - All button definitions and settings are stored strictly locally in `buttons.json` on the user's device.

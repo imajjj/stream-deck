@@ -94,7 +94,7 @@
       }
       S.lanUrl = info.lan_url || location.origin;
       S.tunnel = info.tunnel || S.tunnel;
-      $('pinTitle').textContent = info.title || 'CUSTOM STREAM DECK';
+      $('pinTitle').textContent = info.title || 'Stream Deck';
 
       if (info.authorized) {
         $('pinScreen').classList.add('hidden');
@@ -384,8 +384,8 @@
     const grid = $('deckGrid');
     grid.style.setProperty('--cols', String(s.cols_tablet || 5));
     grid.style.setProperty('--cols-mobile', String(s.cols_mobile || 3));
-    $('brandName').textContent = s.title || 'STREAM DECK';
-    document.title = s.title || 'Custom Stream Deck';
+    $('brandName').textContent = s.title || 'Stream Deck';
+    document.title = s.title || 'Stream Deck';
     document.body.classList.toggle('eco-mode', s.eco_mode !== false);
     applyBgVisual(s.bg_image, s.bg_dim, s.bg_blur, s.bg_zoom ?? 100, s.bg_fit || 'cover');
   }
@@ -918,7 +918,7 @@
     if ($('sBgZoom')) { $('sBgZoom').value = String(zoom); $('sBgZoomVal').textContent = `${zoom}%`; }
     setBgFitUI(fit);
     updateBgPreview(s.bg_image || '', dim, blur, zoom, fit);
-    $('sTitle').value = s.title || 'CUSTOM STREAM DECK';
+    $('sTitle').value = s.title || 'Stream Deck';
     $('sAccent').value = s.accent || '#ef4444';
     $('sColsTablet').value = String(s.cols_tablet || 5);
     $('sColsMobile').value = String(s.cols_mobile || 3);
@@ -936,7 +936,7 @@
 
   function saveSettings() {
     const s = {
-      title: $('sTitle').value.trim() || 'CUSTOM STREAM DECK',
+      title: $('sTitle').value.trim() || 'Stream Deck',
       accent: $('sAccent').value || '#ef4444',
       bg_image: $('sBgUrl')?.value.trim() || '',
       bg_dim: Number($('sBgDim')?.value ?? 55),

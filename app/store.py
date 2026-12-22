@@ -8,7 +8,7 @@ from typing import Any
 
 DEFAULT_DATA: dict[str, Any] = {
     "settings": {
-        "title": "CUSTOM STREAM DECK",
+        "title": "Stream Deck",
         "port": 8899,
         "pin_enabled": True,
         "pin_code": "1234",
