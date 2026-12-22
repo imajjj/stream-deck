@@ -11,9 +11,13 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/static/icons/icon-192.png" />
   <link rel="icon" type="image/png" href="/static/icons/icon-192.png" />
-  <link rel="stylesheet" href="/static/css/style.css" />
+  <link rel="stylesheet" href="/static/css/style.css?v=20261222c" />
 </head>
 <body>
+  <!-- Custom Background Layers -->
+  <div id="bgLayer" class="bg-layer"></div>
+  <div id="bgDim" class="bg-dim"></div>
+
   <!-- PIN Lock Screen -->
   <div id="pinScreen" class="pin-screen hidden">
     <div class="pin-box">
@@ -72,10 +76,11 @@
       </div>
       <div class="modal-body">
         <div class="preview-wrap">
-          <div id="previewTile" class="tile preview-tile">
+          <label for="fIconFile" id="previewTile" class="tile preview-tile" title="اضغط لتغيير الأيقونة بصورة من جهازك">
             <div class="tile-icon" id="previewIcon"></div>
             <div class="tile-label" id="previewLabel">زر جديد</div>
-          </div>
+            <span class="preview-hint">📷 تغيير</span>
+          </label>
         </div>
 
         <div class="sec">
@@ -85,13 +90,21 @@
               <input type="text" id="fLabel" placeholder="مثلاً: يوتيوب أو كتم المايك" />
             </div>
             <div class="field f1">
-              <label>الأيقونة</label>
-              <input type="text" id="fIcon" placeholder="svg:youtube" dir="ltr" />
+              <label>الأيقونة (كود / رابط صورة / إيموجي)</label>
+              <input type="text" id="fIcon" placeholder="svg:youtube أو رابط صورة" dir="ltr" />
             </div>
             <div class="field f0">
               <label>اللون</label>
               <input type="color" id="fColor" value="#ef4444" />
             </div>
+          </div>
+          <div class="upload-row">
+            <button type="button" id="fIconUploadBtn" class="btn-small btn-neon">🖼️ رفع صورة أيقونة</button>
+            <input type="file" id="fIconFile" accept="image/*" class="sr-file" />
+            <label class="chk" style="margin:0;">
+              <input type="checkbox" id="fIconFill" />
+              <span>🖼️ ملء الزر بالصورة بالكامل (غلاف كامل للزر)</span>
+            </label>
           </div>
           <div id="iconGallery" class="icon-gallery"></div>
         </div>
@@ -112,10 +125,16 @@
             <input type="checkbox" id="fToggle" />
             <span>🔄 زر تبديل (Toggle — يغيّر لونه واسمه مع كل ضغطة)</span>
           </label>
-          <div id="toggleFields" class="row hidden" style="margin-top:8px;">
-            <div class="field f2"><label>الاسم عند التفعيل</label><input type="text" id="fActiveLabel" placeholder="مثلاً: المايك مكتوم" /></div>
-            <div class="field f1"><label>أيقونة التفعيل</label><input type="text" id="fActiveIcon" placeholder="svg:mic_off" dir="ltr" /></div>
-            <div class="field f0"><label>اللون</label><input type="color" id="fActiveColor" value="#dc2626" /></div>
+          <div id="toggleFields" class="hidden" style="margin-top:8px;">
+            <div class="row">
+              <div class="field f2"><label>الاسم عند التفعيل</label><input type="text" id="fActiveLabel" placeholder="مثلاً: المايك مكتوم" /></div>
+              <div class="field f1"><label>أيقونة التفعيل</label><input type="text" id="fActiveIcon" placeholder="svg:mic_off" dir="ltr" /></div>
+              <div class="field f0"><label>اللون</label><input type="color" id="fActiveColor" value="#dc2626" /></div>
+            </div>
+            <div class="upload-row">
+              <button type="button" id="fActiveIconUploadBtn" class="btn-small">🖼️ رفع صورة لحالة التفعيل</button>
+              <input type="file" id="fActiveIconFile" accept="image/*" class="sr-file" />
+            </div>
           </div>
 
           <div id="orderRow" class="order-row hidden">
@@ -167,6 +186,28 @@
         <button class="x-btn" data-close="settingsModal">✕</button>
       </div>
       <div class="modal-body">
+        <div class="sec">
+          <label class="sec-title">🖼️ خلفية اللوحة المخصصة (Custom Background)</label>
+          <div class="upload-row" style="margin-bottom:8px;">
+            <button type="button" id="sBgUploadBtn" class="btn-small btn-neon">📁 رفع صورة خلفية من جهازك</button>
+            <input type="file" id="sBgFile" accept="image/*" class="sr-file" />
+            <button type="button" id="sBgClearBtn" class="btn-small btn-danger">🗑️ إزالة الخلفية</button>
+          </div>
+          <div class="field">
+            <label>رابط صورة خلفية مباشر (اختياري)</label>
+            <input type="text" id="sBgUrl" placeholder="https://... أو ارفع صورة" dir="ltr" />
+          </div>
+          <div class="row">
+            <div class="field f1">
+              <label>تعتيم الخلفية: <span id="sBgDimVal">55%</span></label>
+              <input type="range" id="sBgDim" min="0" max="90" value="55" />
+            </div>
+            <div class="field f1">
+              <label>تمويه الخلفية (Blur): <span id="sBgBlurVal">0px</span></label>
+              <input type="range" id="sBgBlur" min="0" max="20" value="0" />
+            </div>
+          </div>
+        </div>
         <div class="row">
           <div class="field f2"><label>اسم اللوحة</label><input type="text" id="sTitle" /></div>
           <div class="field f0"><label>لون النيون</label><input type="color" id="sAccent" value="#ef4444" /></div>
@@ -197,7 +238,7 @@
     </div>
   </div>
 
-  <script src="/static/js/icons.js"></script>
-  <script src="/static/js/deck.js"></script>
+  <script src="/static/js/icons.js?v=20261222c"></script>
+  <script src="/static/js/deck.js?v=20261222c"></script>
 </body>
 </html>

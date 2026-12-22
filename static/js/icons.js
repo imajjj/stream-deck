@@ -21,11 +21,22 @@ window.DECK_ICONS = {
   play_pause: `<svg viewBox="0 0 64 64" fill="#fff"><polygon points="12,17 34,32 12,47"/><rect x="40" y="18" width="5.5" height="28" rx="2.5"/><rect x="50" y="18" width="5.5" height="28" rx="2.5"/></svg>`
 };
 
+window.isImageIcon = function (val) {
+  if (typeof val !== 'string') return false;
+  const v = val.trim();
+  return v.startsWith('/uploads/') || v.startsWith('http://') || v.startsWith('https://') || v.startsWith('data:image/');
+};
+
 window.renderIconHtml = function (val) {
   if (!val) return '<span class="icon-emoji">⚡</span>';
-  if (typeof val === 'string' && val.startsWith('svg:')) {
-    const svg = window.DECK_ICONS[val.slice(4)];
+  const v = String(val).trim();
+  if (window.isImageIcon(v)) {
+    const safeUrl = v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return `<span class="icon-img"><img src="${safeUrl}" alt="" draggable="false" /></span>`;
+  }
+  if (v.startsWith('svg:')) {
+    const svg = window.DECK_ICONS[v.slice(4)];
     if (svg) return `<span class="icon-svg">${svg}</span>`;
   }
-  return `<span class="icon-emoji">${String(val).replace(/</g, '&lt;')}</span>`;
+  return `<span class="icon-emoji">${v.replace(/</g, '&lt;')}</span>`;
 };

@@ -55,14 +55,17 @@ VK_MAP: dict[str, int] = {
     "alt": 0xA4, "lalt": 0xA4, "ralt": 0xA5,
     "win": 0x5B, "lwin": 0x5B, "rwin": 0x5C,
     "enter": 0x0D, "return": 0x0D, "tab": 0x09, "space": 0x20,
-    "esc": 0x1B, "escape": 0x1B, "backspace": 0x08, "delete": 0x2E, "del": 0x2E,
-    "insert": 0x2D, "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
+    "esc": 0x1B, "escape": 0x1B, "backspace": 0x08, "bs": 0x08, "delete": 0x2E, "del": 0x2E,
+    "insert": 0x2D, "ins": 0x2D, "home": 0x24, "end": 0x23, "pageup": 0x21, "pgup": 0x21, "pagedown": 0x22, "pgdn": 0x22,
     "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
     "prtsc": 0x2C, "printscreen": 0x2C, "pause": 0x13,
     "volume_mute": 0xAD, "volume_down": 0xAE, "volume_up": 0xAF,
     "media_next": 0xB0, "media_prev": 0xB1, "media_stop": 0xB2, "media_play_pause": 0xB3,
     "-": 0xBD, "=": 0xBB, "[": 0xDB, "]": 0xDD, ";": 0xBA, "'": 0xDE,
-    ",": 0xBC, ".": 0xBE, "/": 0xBF, "`": 0xC0, "\\": 0xDC,
+    ",": 0xBC, ".": 0xBE, "/": 0xBF, "`": 0xC0, "\\": 0xDC, "backslash": 0xDC,
+    "num0": 0x60, "num1": 0x61, "num2": 0x62, "num3": 0x63, "num4": 0x64,
+    "num5": 0x65, "num6": 0x66, "num7": 0x67, "num8": 0x68, "num9": 0x69,
+    "num_mul": 0x6A, "num_add": 0x6B, "num_sub": 0x6D, "num_dec": 0x6E, "num_div": 0x6F,
 }
 for _c in "abcdefghijklmnopqrstuvwxyz":
     VK_MAP[_c] = ord(_c.upper())
@@ -112,7 +115,7 @@ def resolve_browser(name: str) -> Path | None:
 
 
 def send_hotkey_fast(keys: str) -> None:
-    """Ultra-fast batched Win32 SendInput hotkey dispatch (<6ms)."""
+    """Reliable Win32 SendInput hotkey dispatch (65ms hold so Discord & SteelSeries GG always register)."""
     parts = [p.strip().lower() for p in (keys or "").split("+") if p.strip()]
     if not parts:
         raise ValueError("الاختصار فارغ")
@@ -123,21 +126,33 @@ def send_hotkey_fast(keys: str) -> None:
             raise ValueError(f"المفتاح '{part}' غير معروف")
         vks.append(vk)
 
-    # Batch key-down events in a single Win32 SendInput syscall
-    downs = (INPUT * len(vks))()
-    ups = (INPUT * len(vks))()
-    for i, vk in enumerate(vks):
+    def _send_one(vk: int, key_up: bool = False) -> None:
         scan = user32.MapVirtualKeyW(vk, MAPVK_VK_TO_VSC)
-        ext = KEYEVENTF_EXTENDEDKEY if vk in EXTENDED_VKS else 0
-        downs[i] = INPUT(type=INPUT_KEYBOARD, union=_INPUT_UNION(ki=KEYBDINPUT(wVk=vk, wScan=scan, dwFlags=ext, time=0, dwExtraInfo=0)))
-    for i, vk in enumerate(reversed(vks)):
-        scan = user32.MapVirtualKeyW(vk, MAPVK_VK_TO_VSC)
-        ext = KEYEVENTF_EXTENDEDKEY if vk in EXTENDED_VKS else 0
-        ups[i] = INPUT(type=INPUT_KEYBOARD, union=_INPUT_UNION(ki=KEYBDINPUT(wVk=vk, wScan=scan, dwFlags=ext | KEYEVENTF_KEYUP, time=0, dwExtraInfo=0)))
+        flags = 0
+        if vk in EXTENDED_VKS:
+            flags |= KEYEVENTF_EXTENDEDKEY
+        if key_up:
+            flags |= KEYEVENTF_KEYUP
+        inp = INPUT(
+            type=INPUT_KEYBOARD,
+            union=_INPUT_UNION(ki=KEYBDINPUT(wVk=vk, wScan=scan, dwFlags=flags, time=0, dwExtraInfo=0)),
+        )
+        sent = user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+        if sent != 1:
+            err = ctypes.get_last_error()
+            raise OSError(f"SendInput failed for vk=0x{vk:02X} (err={err})")
 
-    user32.SendInput(len(vks), downs, ctypes.sizeof(INPUT))
-    time.sleep(0.005)
-    user32.SendInput(len(vks), ups, ctypes.sizeof(INPUT))
+    for idx, vk in enumerate(vks):
+        _send_one(vk, key_up=False)
+        if len(vks) > 1 and idx < len(vks) - 1:
+            time.sleep(0.015)
+
+    time.sleep(0.065)
+
+    for idx, vk in enumerate(reversed(vks)):
+        _send_one(vk, key_up=True)
+        if len(vks) > 1 and idx < len(vks) - 1:
+            time.sleep(0.012)
 
 
 shell32 = ctypes.WinDLL("shell32", use_last_error=True)
@@ -232,11 +247,7 @@ class ActionEngine:
                     msgs.append(msg)
                 summary = " ← ".join(msgs)
             else:
-                # Direct fast execution on event loop for <5ms Win32 hotkey/startfile
-                if a_type == "hotkey":
-                    summary = _exec_single_sync(btn)
-                else:
-                    summary = await asyncio.to_thread(_exec_single_sync, btn)
+                summary = await asyncio.to_thread(_exec_single_sync, btn)
 
             new_toggle: bool | None = None
             if btn.get("toggle"):

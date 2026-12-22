@@ -15,6 +15,9 @@ DEFAULT_DATA: dict[str, Any] = {
         "cols_mobile": 3,
         "cols_tablet": 5,
         "accent": "#ef4444",
+        "bg_image": "",
+        "bg_dim": 55,
+        "bg_blur": 0,
         "instant_https": True,
         "sound_feedback": True,
         "haptic_feedback": True,
@@ -89,7 +92,7 @@ DEFAULT_DATA: dict[str, Any] = {
             "color": "#10b981",
             "active_color": "#ef4444",
             "action_type": "hotkey",
-            "keys": "ctrl+shift+m",
+            "keys": "delete",
             "toggle": True,
         },
         {
@@ -110,7 +113,7 @@ DEFAULT_DATA: dict[str, Any] = {
             "icon": "svg:steelseries",
             "color": "#f97316",
             "action_type": "hotkey",
-            "keys": "alt+s",
+            "keys": "\\",
             "toggle": False,
         },
         {

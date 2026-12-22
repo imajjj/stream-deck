@@ -12,6 +12,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import qrcode
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -29,6 +30,10 @@ else:
     ROOT_DIR = Path(__file__).resolve().parent.parent
     BUNDLE_DIR = ROOT_DIR
 STATIC_DIR = BUNDLE_DIR / "static"
+UPLOADS_DIR = ROOT_DIR / "uploads"
+UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+ALLOWED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"}
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 
 def get_lan_ip() -> str:
@@ -115,6 +120,15 @@ def create_app(port: int | None = None) -> tuple[FastAPI, DeckRuntime]:
 
     api = FastAPI(title="Custom Stream Deck", version="3.0.0", lifespan=lifespan)
 
+    @api.middleware("http")
+    async def no_cache_ui(request: Request, call_next):
+        response = await call_next(request)
+        path = request.url.path
+        if path in ("/", "/sw.js", "/manifest.json") or path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            response.headers["Pragma"] = "no-cache"
+        return response
+
     def _auth_request(request: Request) -> None:
         tok = request.headers.get("X-Deck-Token") or request.query_params.get("token")
         if not runtime.is_token_valid(tok):
@@ -192,6 +206,75 @@ def create_app(port: int | None = None) -> tuple[FastAPI, DeckRuntime]:
         _auth_request(request)
         await runtime.tunnel.start()
         return JSONResponse({"ok": True, "tunnel": runtime.tunnel.info()})
+
+    def _validate_image_upload(filename: str, data: bytes, content_type: str = "") -> str:
+        decoded = unquote(filename or "")
+        ext = Path(decoded).suffix.lower()
+        if ext not in ALLOWED_IMAGE_EXTS:
+            mime_map = {
+                "image/png": ".png",
+                "image/jpeg": ".jpg",
+                "image/jpg": ".jpg",
+                "image/webp": ".webp",
+                "image/gif": ".gif",
+                "image/svg+xml": ".svg",
+            }
+            ext = mime_map.get((content_type or "").split(";")[0].strip().lower(), "")
+        if ext not in ALLOWED_IMAGE_EXTS:
+            raise HTTPException(status_code=400, detail="صيغة الصورة غير مدعومة (PNG/JPG/WEBP/GIF/SVG)")
+        if not data:
+            raise HTTPException(status_code=400, detail="الملف فارغ")
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=400, detail="حجم الصورة يتجاوز 10MB")
+        return ext
+
+    @api.post("/api/upload/bg")
+    async def upload_bg(request: Request) -> JSONResponse:
+        _auth_request(request)
+        filename = request.headers.get("X-Filename", "bg.png")
+        data = await request.body()
+        ext = _validate_image_upload(filename, data, request.headers.get("content-type", ""))
+        for old in UPLOADS_DIR.glob("bg_*"):
+            try:
+                old.unlink()
+            except OSError:
+                pass
+        fname = f"bg_{int(time.time() * 1000)}{ext}"
+        (UPLOADS_DIR / fname).write_bytes(data)
+        url = f"/uploads/{fname}"
+        new_data = dict(runtime.store.data)
+        settings = dict(new_data.get("settings", {}))
+        settings["bg_image"] = url
+        new_data["settings"] = settings
+        runtime.store.save(new_data)
+        await runtime.broadcast(runtime.state_payload())
+        return JSONResponse({"ok": True, "url": url})
+
+    @api.delete("/api/upload/bg")
+    async def delete_bg(request: Request) -> JSONResponse:
+        _auth_request(request)
+        for old in UPLOADS_DIR.glob("bg_*"):
+            try:
+                old.unlink()
+            except OSError:
+                pass
+        new_data = dict(runtime.store.data)
+        settings = dict(new_data.get("settings", {}))
+        settings["bg_image"] = ""
+        new_data["settings"] = settings
+        runtime.store.save(new_data)
+        await runtime.broadcast(runtime.state_payload())
+        return JSONResponse({"ok": True})
+
+    @api.post("/api/upload/icon")
+    async def upload_icon(request: Request) -> JSONResponse:
+        _auth_request(request)
+        filename = request.headers.get("X-Filename", "icon.png")
+        data = await request.body()
+        ext = _validate_image_upload(filename, data, request.headers.get("content-type", ""))
+        fname = f"icon_{int(time.time() * 1000)}{ext}"
+        (UPLOADS_DIR / fname).write_bytes(data)
+        return JSONResponse({"ok": True, "url": f"/uploads/{fname}"})
 
     @api.get("/api/qr.png")
     async def qr_png(mode: str = "auto") -> Response:
@@ -277,6 +360,7 @@ def create_app(port: int | None = None) -> tuple[FastAPI, DeckRuntime]:
         finally:
             runtime.clients.discard(ws)
 
+    api.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
     api.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     return api, runtime
 

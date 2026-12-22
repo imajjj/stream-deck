@@ -83,6 +83,11 @@
     try {
       const r = await fetch('/api/auth/status', { headers: S.token ? { 'X-Deck-Token': S.token } : {} });
       const info = await r.json();
+      if (!info.authorized && info.local_token) {
+        S.token = info.local_token;
+        localStorage.setItem('sd_token', S.token);
+        info.authorized = true;
+      }
       S.lanUrl = info.lan_url || location.origin;
       S.tunnel = info.tunnel || S.tunnel;
       $('pinTitle').textContent = info.title || 'CUSTOM STREAM DECK';
@@ -286,6 +291,29 @@
   }
 
   // ==================== Render Deck ====================
+  function applyBgVisual(bgImage, bgDim, bgBlur) {
+    const layer = $('bgLayer');
+    const dim = $('bgDim');
+    const url = String(bgImage || '').trim();
+    const dimVal = Math.max(0, Math.min(90, Number(bgDim ?? 55)));
+    const blurVal = Math.max(0, Math.min(20, Number(bgBlur ?? 0)));
+    if (layer) {
+      if (url) {
+        const safeCssUrl = url.replace(/"/g, '\\"').replace(/\)/g, '\\)');
+        layer.style.backgroundImage = `url("${safeCssUrl}")`;
+        layer.style.opacity = '1';
+      } else {
+        layer.style.backgroundImage = 'none';
+        layer.style.opacity = '0';
+      }
+      layer.style.filter = blurVal > 0 ? `blur(${blurVal}px)` : 'none';
+      layer.style.transform = blurVal > 0 ? 'scale(1.06)' : 'none';
+    }
+    if (dim) {
+      dim.style.setProperty('--bg-dim', String(url ? dimVal / 100 : 0));
+    }
+  }
+
   function applySettings() {
     const s = S.settings || {};
     const accent = s.accent || '#ef4444';
@@ -296,6 +324,7 @@
     grid.style.setProperty('--cols-mobile', String(s.cols_mobile || 3));
     $('brandName').textContent = s.title || 'STREAM DECK';
     document.title = s.title || 'Custom Stream Deck';
+    applyBgVisual(s.bg_image, s.bg_dim, s.bg_blur);
   }
 
   function renderDeck() {
@@ -307,9 +336,10 @@
       const label = isOn && btn.active_label ? btn.active_label : btn.label;
       const icon = isOn && btn.active_icon ? btn.active_icon : btn.icon;
       const color = isOn && btn.active_color ? btn.active_color : (btn.color || S.settings.accent || '#ef4444');
+      const isCover = Boolean(btn.icon_fill && window.isImageIcon && window.isImageIcon(icon));
 
       const tile = document.createElement('div');
-      tile.className = `tile ${isOn ? 'toggle-on' : ''} ${S.editMode ? 'editing' : ''}`;
+      tile.className = `tile ${isOn ? 'toggle-on' : ''} ${S.editMode ? 'editing' : ''} ${isCover ? 'cover-mode' : ''}`;
       tile.dataset.id = btn.id;
       tile.style.setProperty('--c', color);
 
@@ -379,10 +409,40 @@
 
   function syncPreview() {
     const icon = $('fIcon').value.trim() || 'svg:rocket';
+    const isCover = Boolean($('fIconFill')?.checked && window.isImageIcon && window.isImageIcon(icon));
     $('previewIcon').innerHTML = window.renderIconHtml(icon);
     $('previewLabel').textContent = $('fLabel').value.trim() || 'زر جديد';
     $('previewTile').style.setProperty('--c', $('fColor').value || '#ef4444');
+    $('previewTile').classList.toggle('cover-mode', isCover);
     document.querySelectorAll('.ico-pick').forEach((x) => x.classList.toggle('sel', x.dataset.val === icon));
+  }
+
+  async function uploadImageFile(endpoint, file) {
+    if (!file) return null;
+    if (file.size > 10 * 1024 * 1024) {
+      toast('❌ حجم الصورة يجب أن يكون أقل من 10MB', true);
+      return null;
+    }
+    try {
+      const r = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'X-Deck-Token': S.token,
+          'X-Filename': encodeURIComponent(file.name || 'image.png'),
+          'Content-Type': file.type || 'application/octet-stream'
+        },
+        body: file
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) {
+        toast(`❌ ${d.detail || d.error || 'فشل رفع الصورة'}`, true);
+        return null;
+      }
+      return d.url;
+    } catch (_) {
+      toast('❌ تعذر رفع الصورة', true);
+      return null;
+    }
   }
 
   function setActionType(type, sourceObj = {}) {
@@ -521,6 +581,7 @@
     $('btnModalTitle').textContent = S.editIsNew ? '➕ إضافة زر جديد' : `✏️ تعديل: ${b.label}`;
     $('fLabel').value = b.label || '';
     $('fIcon').value = b.icon || 'svg:rocket';
+    if ($('fIconFill')) $('fIconFill').checked = Boolean(b.icon_fill);
     $('fColor').value = b.color || '#ef4444';
     $('fToggle').checked = Boolean(b.toggle);
     $('toggleFields').classList.toggle('hidden', !b.toggle);
@@ -541,6 +602,7 @@
       id: S.editId,
       label: $('fLabel').value.trim() || 'زر',
       icon: $('fIcon').value.trim() || 'svg:rocket',
+      icon_fill: Boolean($('fIconFill')?.checked),
       color: $('fColor').value || '#ef4444',
       action_type: S.editType,
       toggle: Boolean($('fToggle').checked)
@@ -606,6 +668,11 @@
 
   function openSettings() {
     const s = S.settings || {};
+    if ($('sBgUrl')) $('sBgUrl').value = s.bg_image || '';
+    const dim = s.bg_dim != null ? Number(s.bg_dim) : 55;
+    const blur = s.bg_blur != null ? Number(s.bg_blur) : 0;
+    if ($('sBgDim')) { $('sBgDim').value = String(dim); $('sBgDimVal').textContent = `${dim}%`; }
+    if ($('sBgBlur')) { $('sBgBlur').value = String(blur); $('sBgBlurVal').textContent = `${blur}px`; }
     $('sTitle').value = s.title || 'CUSTOM STREAM DECK';
     $('sAccent').value = s.accent || '#ef4444';
     $('sColsTablet').value = String(s.cols_tablet || 5);
@@ -622,6 +689,9 @@
     const s = {
       title: $('sTitle').value.trim() || 'CUSTOM STREAM DECK',
       accent: $('sAccent').value || '#ef4444',
+      bg_image: $('sBgUrl')?.value.trim() || '',
+      bg_dim: Number($('sBgDim')?.value ?? 55),
+      bg_blur: Number($('sBgBlur')?.value ?? 0),
       cols_tablet: Number($('sColsTablet').value || 5),
       cols_mobile: Number($('sColsMobile').value || 3),
       pin_enabled: Boolean($('sPinEnabled').checked),
@@ -636,7 +706,11 @@
 
   // ==================== Helpers & Events ====================
   function openModal(id) { $(id).classList.remove('hidden'); }
-  function closeModal(id) { S.recHotkey = false; $(id).classList.add('hidden'); }
+  function closeModal(id) {
+    S.recHotkey = false;
+    if (id === 'settingsModal') applySettings();
+    $(id).classList.add('hidden');
+  }
   function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
   function escA(s) { return esc(s).replace(/"/g, '&quot;'); }
   function shade(hex, d) {
@@ -662,9 +736,32 @@
     $('pinDel').onclick = () => { S.pinBuf = S.pinBuf.slice(0, -1); renderPinDots(); };
     $('pinGo').onclick = submitPin;
 
+    function keyFromEvent(e) {
+      const code = e.code || '';
+      const codeMap = {
+        Backslash: '\\', Delete: 'delete', Backspace: 'backspace', Insert: 'insert',
+        Home: 'home', End: 'end', PageUp: 'pageup', PageDown: 'pagedown',
+        Space: 'space', Enter: 'enter', Tab: 'tab', Escape: 'esc',
+        ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+        Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
+        Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backquote: '`',
+        PrintScreen: 'prtsc', Pause: 'pause',
+        NumpadMultiply: 'num_mul', NumpadAdd: 'num_add', NumpadSubtract: 'num_sub',
+        NumpadDecimal: 'num_dec', NumpadDivide: 'num_div', NumpadEnter: 'enter'
+      };
+      if (codeMap[code]) return codeMap[code];
+      if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+      if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+      if (/^Numpad[0-9]$/.test(code)) return 'num' + code.slice(6);
+      if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code.toLowerCase();
+      return (e.key || '').toLowerCase();
+    }
+
     window.addEventListener('keydown', (e) => {
       if (S.recHotkey) {
         e.preventDefault();
+        const code = e.code || '';
+        if (['ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight'].includes(code)) return;
         const k = (e.key || '').toLowerCase();
         if (['control', 'shift', 'alt', 'meta'].includes(k)) return;
         const mods = [];
@@ -672,8 +769,7 @@
         if (e.shiftKey) mods.push('shift');
         if (e.altKey) mods.push('alt');
         if (e.metaKey) mods.push('win');
-        const map = { ' ': 'space', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right', escape: 'esc' };
-        const combo = [...mods, map[k] || k].join('+');
+        const combo = [...mods, keyFromEvent(e)].join('+');
         if ($('aKeys')) $('aKeys').value = combo;
         S.recHotkey = false;
         if ($('recBtn')) { $('recBtn').classList.remove('on'); $('recBtn').textContent = '🎙️ تسجيل'; }
@@ -703,7 +799,80 @@
 
     $('fLabel').oninput = syncPreview;
     $('fIcon').oninput = syncPreview;
+    if ($('fIconFill')) $('fIconFill').onchange = syncPreview;
     $('fColor').oninput = syncPreview;
+
+    // Custom button icon uploads
+    if ($('fIconUploadBtn') && $('fIconFile')) {
+      $('fIconUploadBtn').onclick = () => $('fIconFile').click();
+      $('fIconFile').onchange = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        toast('⏳ جاري رفع الأيقونة...');
+        const url = await uploadImageFile('/api/upload/icon', file);
+        if (url) {
+          $('fIcon').value = url;
+          syncPreview();
+          toast('✓ تم رفع الأيقونة بنجاح');
+        }
+      };
+    }
+    if ($('fActiveIconUploadBtn') && $('fActiveIconFile')) {
+      $('fActiveIconUploadBtn').onclick = () => $('fActiveIconFile').click();
+      $('fActiveIconFile').onchange = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        toast('⏳ جاري رفع الأيقونة...');
+        const url = await uploadImageFile('/api/upload/icon', file);
+        if (url) {
+          $('fActiveIcon').value = url;
+          toast('✓ تم رفع أيقونة التفعيل');
+        }
+      };
+    }
+
+    // Custom wallpaper upload, clear, and live sliders
+    if ($('sBgUploadBtn') && $('sBgFile')) {
+      $('sBgUploadBtn').onclick = () => $('sBgFile').click();
+      $('sBgFile').onchange = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        toast('⏳ جاري رفع الخلفية...');
+        const url = await uploadImageFile('/api/upload/bg', file);
+        if (url) {
+          $('sBgUrl').value = url;
+          applyBgVisual(url, $('sBgDim').value, $('sBgBlur').value);
+          toast('✓ تم تطبيق الخلفية الجديدة على كل الأجهزة');
+        }
+      };
+    }
+    if ($('sBgClearBtn')) {
+      $('sBgClearBtn').onclick = async () => {
+        try {
+          const r = await fetch('/api/upload/bg', { method: 'DELETE', headers: { 'X-Deck-Token': S.token } });
+          if (r.ok) {
+            if ($('sBgUrl')) $('sBgUrl').value = '';
+            applyBgVisual('', $('sBgDim')?.value ?? 55, $('sBgBlur')?.value ?? 0);
+            toast('✓ تمت إزالة الخلفية');
+          }
+        } catch (_) {
+          toast('❌ تعذر إزالة الخلفية', true);
+        }
+      };
+    }
+    const previewBg = () => {
+      const dim = Number($('sBgDim')?.value ?? 55);
+      const blur = Number($('sBgBlur')?.value ?? 0);
+      if ($('sBgDimVal')) $('sBgDimVal').textContent = `${dim}%`;
+      if ($('sBgBlurVal')) $('sBgBlurVal').textContent = `${blur}px`;
+      applyBgVisual($('sBgUrl')?.value.trim() || '', dim, blur);
+    };
+    ['sBgDim', 'sBgBlur', 'sBgUrl'].forEach((id) => {
+      $(id)?.addEventListener('input', previewBg);
+    });
     $('fToggle').onchange = (e) => $('toggleFields').classList.toggle('hidden', !e.target.checked);
     document.querySelectorAll('#typeGrid .type-btn').forEach((b) => b.onclick = () => setActionType(b.dataset.type, {}));
     $('saveBtn').onclick = saveBtn;
